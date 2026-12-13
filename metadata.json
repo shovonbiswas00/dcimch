@@ -1,0 +1,6 @@
+{
+  "name": "DCIMCH Doctor Directory",
+  "description": "Offline-first Doctor Directory, Schedule & Serial Contact System for DCIMCH Hospital (Bangla & English).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
