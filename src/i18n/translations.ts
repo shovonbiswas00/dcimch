@@ -49,9 +49,9 @@ export function formatDateReadable(dateStr: string, lang: Language): string {
 
 export const translations = {
   bn: {
-    appTitle: 'DCIMCH ডাক্তার ডিরেক্টরি',
+    appTitle: 'ডাক্তার তালিকা',
     appSubtitle: 'অফলাইন ডাক্তার, শিডিউল ও সিরিয়াল তথ্য ব্যবস্থা',
-    hospitalName: 'ঢাকা সেন্ট্রাল ইন্টারন্যাশনাল মেডিকেল কলেজ ও হাসপাতাল (DCIMCH)',
+    hospitalName: 'ডাক্তার তালিকা',
     offlineReady: 'সম্পূর্ণ অফলাইন — ইন্টারনেট ছাড়াই সচল',
     offlineBanner: 'অফলাইন মোড সক্রিয় — লোকাল ডাটাবেস থেকে তথ্য প্রদর্শিত হচ্ছে',
     splashLoading: 'লোকাল ডাটাবেস ও শিডিউল লোড হচ্ছে...',
@@ -258,9 +258,9 @@ export const translations = {
     untilFurtherNotice: 'পরবর্তী নোটিশ না দেওয়া পর্যন্ত বন্ধ',
   },
   en: {
-    appTitle: 'DCIMCH Doctor Directory',
+    appTitle: 'Doctor List',
     appSubtitle: 'Offline Doctor, Schedule & Serial System',
-    hospitalName: 'Dhaka Central International Medical College & Hospital (DCIMCH)',
+    hospitalName: 'Doctor List',
     offlineReady: '100% Offline Ready — Works Without Internet',
     offlineBanner: 'Offline Mode — Operating from local on-device database',
     splashLoading: 'Initializing local database & schedules...',

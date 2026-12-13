@@ -51,7 +51,7 @@ export const BackupRestoreModule: React.FC<BackupRestoreModuleProps> = ({
   const handleManualJsonBackup = async () => {
     const json = JSON.stringify(snapshot, null, 2);
     const stamp = new Date().toISOString().slice(0, 10);
-    downloadBlob(json, `dcimch-backup-${stamp}.json`, 'application/json');
+    downloadBlob(json, `doctor-list-backup-${stamp}.json`, 'application/json');
     const next = await saveSnapshotWithLog(
       currentUser,
       snapshot,
@@ -68,7 +68,7 @@ export const BackupRestoreModule: React.FC<BackupRestoreModuleProps> = ({
   const handleExportCsv = async () => {
     const csv = buildDoctorsCsv(snapshot, lang);
     const stamp = new Date().toISOString().slice(0, 10);
-    downloadBlob(csv, `dcimch-doctors-${stamp}.csv`, 'text/csv;charset=utf-8');
+    downloadBlob(csv, `doctor-list-${stamp}.csv`, 'text/csv;charset=utf-8');
     const next = await saveSnapshotWithLog(
       currentUser,
       snapshot,
@@ -85,11 +85,11 @@ export const BackupRestoreModule: React.FC<BackupRestoreModuleProps> = ({
   const handleShareBackup = async () => {
     const json = JSON.stringify(snapshot, null, 2);
     const stamp = new Date().toISOString().slice(0, 10);
-    const file = new File([json], `dcimch-backup-${stamp}.json`, { type: 'application/json' });
+    const file = new File([json], `doctor-list-backup-${stamp}.json`, { type: 'application/json' });
     if (navigator.share && navigator.canShare?.({ files: [file] })) {
       try {
         await navigator.share({
-          title: 'DCIMCH Offline Backup',
+          title: 'Doctor List Offline Backup',
           files: [file],
         });
         return;

@@ -13,7 +13,6 @@ import {
   Sparkles,
   WifiOff,
 } from 'lucide-react';
-import { HOSPITAL_LOGO_IMAGE } from './data/seedData';
 import { DatabaseSnapshot, Language, User } from './types';
 import { t } from './i18n/translations';
 import { authenticateLocalUser, initializeOfflineDatabase } from './db/offlineDb';
@@ -163,13 +162,8 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveView('HOME')}
-            className="flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight text-[#0B2545] dark:text-white whitespace-nowrap shrink-0"
+            className="flex items-center gap-2 text-base sm:text-lg font-bold tracking-tight text-[#0B2545] dark:text-white whitespace-nowrap shrink-0"
           >
-            <img
-              src={HOSPITAL_LOGO_IMAGE}
-              alt="DCIMCH"
-              className="h-8 w-auto object-contain rounded-md bg-white px-0.5 py-0.5 border border-slate-200 dark:border-slate-700"
-            />
             <span>{t(lang, 'appTitle')}</span>
           </button>
 

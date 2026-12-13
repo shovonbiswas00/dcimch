@@ -69,8 +69,8 @@ export async function createInitialSeedSnapshot(): Promise<DatabaseSnapshot> {
       action: 'CREATE',
       entityType: 'SYSTEM',
       entityId: 'seed-v11',
-      summaryBn: `DCIMCH পূর্ণাঙ্গ ডিরেক্টরি ও USG/Echo রোস্টার লোড করা হয়েছে (${catalog.doctors.length} জন ডাক্তার, ${catalog.departments.length}টি বিভাগ)`,
-      summaryEn: `Loaded complete DCIMCH Doctor Directory & USG/Echo Roster (${catalog.doctors.length} doctors across ${catalog.departments.length} departments)`,
+      summaryBn: `পূর্ণাঙ্গ ডাক্তার তালিকা ও USG/Echo রোস্টার লোড করা হয়েছে (${catalog.doctors.length} জন ডাক্তার, ${catalog.departments.length}টি বিভাগ)`,
+      summaryEn: `Loaded complete Doctor List & USG/Echo Roster (${catalog.doctors.length} doctors across ${catalog.departments.length} departments)`,
       timestamp: new Date().toISOString(),
     },
   ];

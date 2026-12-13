@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Globe, Lock, Moon, Sun } from 'lucide-react';
-import { HOSPITAL_LOGO_IMAGE } from '../data/seedData';
 import { Language } from '../types';
 import { t } from '../i18n/translations';
 
@@ -80,20 +79,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
       <main className="flex-1 w-full max-w-md mx-auto px-4 py-10 flex items-center justify-center">
         <div className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 shadow-sm space-y-6">
-          <div className="flex items-center gap-3.5 pb-5 border-b border-slate-100 dark:border-slate-800">
-            <img
-              src={HOSPITAL_LOGO_IMAGE}
-              alt="DCIMCH"
-              className="h-12 w-auto object-contain rounded-xl bg-white p-1 border border-slate-200 dark:border-slate-700 shrink-0"
-            />
-            <div>
-              <h1 className="text-lg font-bold text-[#0F294A] dark:text-white leading-snug">
-                {t(lang, 'adminLoginBtn')}
-              </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                {t(lang, 'appTitle')}
-              </p>
-            </div>
+          <div className="pb-5 border-b border-slate-100 dark:border-slate-800">
+            <h1 className="text-lg font-bold text-[#0F294A] dark:text-white leading-snug">
+              {t(lang, 'adminLoginBtn')}
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {t(lang, 'appTitle')}
+            </p>
           </div>
 
           <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">

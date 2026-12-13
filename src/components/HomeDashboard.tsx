@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import { Search, ArrowRight, Calendar, Phone, X } from 'lucide-react';
-import { HOSPITAL_LOGO_IMAGE } from '../data/seedData';
 import { DatabaseSnapshot, Language } from '../types';
 import { formatDateReadable, localizeNumber, t } from '../i18n/translations';
 import { getTodayIsoDate, resolveDoctorAvailabilityForDate } from '../utils/scheduleEngine';
@@ -117,20 +116,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       {/* Authoritative Hospital Clinical Header & Smart Search */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start sm:items-center gap-3.5">
-            <img
-              src={HOSPITAL_LOGO_IMAGE}
-              alt="DCIMCH Logo"
-              className="h-12 sm:h-14 w-auto object-contain bg-white rounded-lg p-1 border border-slate-200 dark:border-slate-700 shrink-0"
-            />
-            <div>
-              <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#0B2545] dark:text-white text-balance leading-snug">
-                {t(lang, 'hospitalName')}
-              </h1>
-              <div className="mt-1 inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-teal-300">
-                <Calendar className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
-                <span>{formatDateReadable(today, lang)}</span>
-              </div>
+          <div>
+            <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#0B2545] dark:text-white text-balance leading-snug">
+              {t(lang, 'hospitalName')}
+            </h1>
+            <div className="mt-1 inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-teal-300">
+              <Calendar className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+              <span>{formatDateReadable(today, lang)}</span>
             </div>
           </div>
 
