@@ -10,7 +10,7 @@ import {
   WeeklySchedule,
 } from '../types';
 import { DAY_NAMES, formatDateReadable, formatTime12h, localizeNumber, t } from '../i18n/translations';
-import { addDaysIsoDate, formatDayRange, groupWeeklySchedules } from '../utils/scheduleEngine';
+import { addDaysIsoDate, formatDayRange, formatOffDaysSummary, groupWeeklySchedules } from '../utils/scheduleEngine';
 import { DoctorAvatar } from './DoctorAvatar';
 
 interface DoctorCardProps {
@@ -44,9 +44,11 @@ export const DoctorCard: React.FC<DoctorCardProps> = ({
     availability.source === 'LEAVE' ||
     availability.source === 'CANCELLED_OVERRIDE';
 
-  const groupedWeekly = weeklySchedules
-    ? groupWeeklySchedules(weeklySchedules.filter((ws) => ws.doctorId === doctor.id && ws.isActive))
+  const docWeekly = weeklySchedules
+    ? weeklySchedules.filter((ws) => ws.doctorId === doctor.id && ws.isActive)
     : [];
+  const groupedWeekly = groupWeeklySchedules(docWeekly);
+  const offSummary = formatOffDaysSummary(docWeekly, lang, DAY_NAMES);
 
   const renderStatusLine = () => {
     if (availability.source === 'SPECIAL_OVERRIDE') {
@@ -183,18 +185,21 @@ export const DoctorCard: React.FC<DoctorCardProps> = ({
             )}
           </div>
 
-          {availability.isAvailable && availability.slots.length > 0 ? (
+          {availability.source === 'SPECIAL_OVERRIDE' && availability.slots.length > 0 && (
             <div className="space-y-1">
               {availability.slots.map((slot, idx) => (
-                <div key={idx} className="flex items-center gap-2 text-slate-900 dark:text-slate-100 font-semibold">
-                  <Clock className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                <div key={idx} className="flex items-start gap-2 text-teal-800 dark:text-teal-300 font-semibold leading-snug">
+                  <Clock className="w-3.5 h-3.5 mt-0.5 shrink-0" />
                   <span className="tabular-nums">
+                    {lang === 'bn' ? 'আজ (বিশেষ): ' : 'Today (Special): '}
                     {formatTime12h(slot.startTime, lang)} – {formatTime12h(slot.endTime, lang)}
                   </span>
                 </div>
               ))}
             </div>
-          ) : (
+          )}
+
+          {!availability.isAvailable && (
             <>
               {availability.source === 'LEAVE' && (
                 <div className="rounded-lg bg-red-100/80 dark:bg-red-950/60 border border-red-200 dark:border-red-900 px-2.5 py-1.5 text-[11px] text-red-800 dark:text-red-200 space-y-0.5">
@@ -233,19 +238,74 @@ export const DoctorCard: React.FC<DoctorCardProps> = ({
                   {lang === 'bn' ? availability.reasonBn : availability.reasonEn}
                 </p>
               )}
-              {groupedWeekly.length > 0 && (
-                <div className="space-y-1">
-                  {groupedWeekly.slice(0, 2).map((grp) => (
-                    <div key={grp.key} className="flex items-center gap-2 text-slate-700 dark:text-slate-300 font-medium">
-                      <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="truncate tabular-nums">
-                        {formatDayRange(grp.days, lang, DAY_NAMES)} · {formatTime12h(grp.startTime, lang)} – {formatTime12h(grp.endTime, lang)}
-                      </span>
-                    </div>
-                  ))}
+            </>
+          )}
+
+          {groupedWeekly.length > 0 ? (
+            <div className="space-y-1">
+              {groupedWeekly.map((grp) => (
+                <div
+                  key={grp.key}
+                  className={`flex items-start gap-2 leading-snug ${
+                    availability.isAvailable
+                      ? 'text-slate-900 dark:text-slate-100 font-semibold'
+                      : 'text-slate-700 dark:text-slate-300 font-medium'
+                  }`}
+                >
+                  <Clock
+                    className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${
+                      availability.isAvailable
+                        ? 'text-teal-600 dark:text-teal-400'
+                        : 'text-slate-400'
+                    }`}
+                  />
+                  <span className="tabular-nums">
+                    <span>{formatDayRange(grp.days, lang, DAY_NAMES)}</span>
+                    <span aria-hidden="true"> · </span>
+                    <span>
+                      {formatTime12h(grp.startTime, lang)} – {formatTime12h(grp.endTime, lang)}
+                    </span>
+                  </span>
+                </div>
+              ))}
+              {offSummary.hasSchedule && (
+                <div className="flex items-start gap-2 text-[11px] leading-snug">
+                  <CalendarX
+                    className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${
+                      offSummary.offDays.length > 0
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-emerald-600 dark:text-emerald-400'
+                    }`}
+                  />
+                  <span
+                    className={
+                      offSummary.offDays.length > 0
+                        ? 'font-medium text-amber-800 dark:text-amber-300'
+                        : 'font-medium text-emerald-700 dark:text-emerald-400'
+                    }
+                  >
+                    {offSummary.offDays.length > 0
+                      ? `${lang === 'bn' ? 'সাপ্তাহিক বন্ধ: ' : 'Weekly Off: '}${offSummary.label}`
+                      : offSummary.label}
+                  </span>
                 </div>
               )}
-            </>
+            </div>
+          ) : (
+            availability.isAvailable &&
+            availability.source !== 'SPECIAL_OVERRIDE' &&
+            availability.slots.length > 0 && (
+              <div className="space-y-1">
+                {availability.slots.map((slot, idx) => (
+                  <div key={idx} className="flex items-center gap-2 text-slate-900 dark:text-slate-100 font-semibold">
+                    <Clock className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                    <span className="tabular-nums">
+                      {formatTime12h(slot.startTime, lang)} – {formatTime12h(slot.endTime, lang)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )
           )}
 
           <div className="flex items-center gap-2 text-slate-600 dark:text-slate-400">

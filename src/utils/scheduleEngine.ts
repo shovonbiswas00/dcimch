@@ -276,3 +276,49 @@ export function groupWeeklySchedules(schedules: WeeklySchedule[]): GroupedWeekly
   }));
 }
 
+export interface OffDaysSummary {
+  hasSchedule: boolean;
+  offDays: number[];
+  label: string;
+}
+
+export function formatOffDaysSummary(
+  schedules: WeeklySchedule[],
+  lang: 'bn' | 'en',
+  dayNames: Record<number, { bn: string; en: string; shortBn: string; shortEn: string }>
+): OffDaysSummary {
+  const activeSchedules = schedules.filter((ws) => ws.isActive);
+  const activeDays = WEEK_ORDER.filter((d) => activeSchedules.some((ws) => ws.dayOfWeek === d));
+  if (activeDays.length === 0) {
+    return { hasSchedule: false, offDays: [], label: '' };
+  }
+
+  const offDays = WEEK_ORDER.filter((d) => !activeDays.includes(d));
+  if (offDays.length === 0) {
+    return {
+      hasSchedule: true,
+      offDays: [],
+      label: lang === 'bn' ? 'প্রতিদিন খোলা (সাপ্তাহিক বন্ধ নেই)' : 'Open Daily (No weekly off)',
+    };
+  }
+
+  if (offDays.length === 1) {
+    const d = offDays[0];
+    return {
+      hasSchedule: true,
+      offDays,
+      label: lang === 'bn' ? dayNames[d].bn : dayNames[d].en,
+    };
+  }
+
+  const label =
+    offDays.length >= 5
+      ? formatDayRange(offDays, lang, dayNames)
+      : offDays.map((d) => (lang === 'bn' ? dayNames[d].shortBn : dayNames[d].shortEn)).join(', ');
+
+  return {
+    hasSchedule: true,
+    offDays,
+    label,
+  };
+}

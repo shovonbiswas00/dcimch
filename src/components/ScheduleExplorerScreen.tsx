@@ -11,6 +11,7 @@ import {
 import {
   addDaysIsoDate,
   formatDayRange,
+  formatOffDaysSummary,
   getDayOfWeekFromIso,
   getTodayIsoDate,
   groupWeeklySchedules,
@@ -48,21 +49,23 @@ export const ScheduleExplorerScreen: React.FC<ScheduleExplorerScreenProps> = ({
     const base = snapshot.doctors
       .filter((d) => d.isActive)
       .filter((d) => departmentId === 'ALL' || d.departmentId === departmentId)
-      .map((doc) => ({
-        doc,
-        dept: snapshot.departments.find((dp) => dp.id === doc.departmentId),
-        bld: snapshot.buildings.find((b) => b.id === doc.buildingId),
-        groupedRanges: groupWeeklySchedules(
-          snapshot.weeklySchedules.filter((w) => w.doctorId === doc.id && w.isActive)
-        ),
-        availability: resolveDoctorAvailabilityForDate(
+      .map((doc) => {
+        const docWeekly = snapshot.weeklySchedules.filter((w) => w.doctorId === doc.id && w.isActive);
+        return {
           doc,
-          selectedDate,
-          snapshot.weeklySchedules,
-          snapshot.doctorLeaves,
-          snapshot.scheduleOverrides
-        ),
-      }))
+          dept: snapshot.departments.find((dp) => dp.id === doc.departmentId),
+          bld: snapshot.buildings.find((b) => b.id === doc.buildingId),
+          groupedRanges: groupWeeklySchedules(docWeekly),
+          offSummary: formatOffDaysSummary(docWeekly, lang, DAY_NAMES),
+          availability: resolveDoctorAvailabilityForDate(
+            doc,
+            selectedDate,
+            snapshot.weeklySchedules,
+            snapshot.doctorLeaves,
+            snapshot.scheduleOverrides
+          ),
+        };
+      })
       .filter((item) => {
         if (statusFilter === 'AVAILABLE') return item.availability.isAvailable;
         if (statusFilter === 'UNAVAILABLE') return !item.availability.isAvailable;
@@ -178,7 +181,7 @@ export const ScheduleExplorerScreen: React.FC<ScheduleExplorerScreenProps> = ({
       ) : (
         <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {scheduleItems.map(({ doc, dept, bld, groupedRanges, availability }) => {
+            {scheduleItems.map(({ doc, dept, bld, groupedRanges, offSummary, availability }) => {
               const isLeaveOrCancelled =
                 availability.source === 'LEAVE' || availability.source === 'CANCELLED_OVERRIDE';
               return (
@@ -229,6 +232,14 @@ export const ScheduleExplorerScreen: React.FC<ScheduleExplorerScreenProps> = ({
                             {groupedRanges
                               .map((g) => formatDayRange(g.days, lang, DAY_NAMES))
                               .join(' | ')}
+                          </span>
+                        </>
+                      )}
+                      {offSummary.hasSchedule && offSummary.offDays.length > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-medium text-amber-700 dark:text-amber-400">
+                            {lang === 'bn' ? `বন্ধ: ${offSummary.label}` : `Off: ${offSummary.label}`}
                           </span>
                         </>
                       )}

@@ -23,6 +23,7 @@ import {
 import {
   addDaysIsoDate,
   formatDayRange,
+  formatOffDaysSummary,
   getTodayIsoDate,
   groupWeeklySchedules,
   resolveDoctorAvailabilityForDate,
@@ -50,9 +51,9 @@ export const DoctorProfileScreen: React.FC<DoctorProfileScreenProps> = ({
   const spec = snapshot.specialists.find((s) => s.id === doctor.specialistId);
   const building = snapshot.buildings.find((b) => b.id === doctor.buildingId);
 
-  const groupedWeekly = groupWeeklySchedules(
-    snapshot.weeklySchedules.filter((w) => w.doctorId === doctor.id && w.isActive)
-  );
+  const docWeekly = snapshot.weeklySchedules.filter((w) => w.doctorId === doctor.id && w.isActive);
+  const groupedWeekly = groupWeeklySchedules(docWeekly);
+  const offSummary = formatOffDaysSummary(docWeekly, lang, DAY_NAMES);
 
   const leaves = snapshot.doctorLeaves
     .filter((l) => l.doctorId === doctor.id)
@@ -623,6 +624,28 @@ export const DoctorProfileScreen: React.FC<DoctorProfileScreenProps> = ({
                   </div>
                 );
               })}
+              {offSummary.hasSchedule && (
+                <div className="pt-3 flex items-center gap-2 text-xs">
+                  <CalendarX
+                    className={`w-4 h-4 shrink-0 ${
+                      offSummary.offDays.length > 0
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-emerald-600 dark:text-emerald-400'
+                    }`}
+                  />
+                  <span
+                    className={
+                      offSummary.offDays.length > 0
+                        ? 'font-semibold text-amber-800 dark:text-amber-300'
+                        : 'font-semibold text-emerald-700 dark:text-emerald-400'
+                    }
+                  >
+                    {offSummary.offDays.length > 0
+                      ? `${lang === 'bn' ? 'সাপ্তাহিক বন্ধ: ' : 'Weekly Off: '}${offSummary.label}`
+                      : offSummary.label}
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </section>
