@@ -7,7 +7,84 @@ import {
   groupWeeklySchedules,
   resolveDoctorAvailabilityForDate,
 } from './scheduleEngine';
-import { buildSearchContext, normalizeSearchText, scoreDoctorMatch } from './doctorSearch';
+import { buildSearchContext, getTokenVariants, normalizeSearchText } from './doctorSearch';
+
+const CONVERSATION_STOPWORDS = new Set([
+  'a', 'an', 'the', 'is', 'are', 'was', 'were', 'be', 'am', 'in', 'on', 'at', 'to', 'for', 'of', 'and', 'or', 'with',
+  'how', 'what', 'which', 'who', 'where', 'when', 'why', 'can', 'could', 'would', 'should', 'any', 'have', 'has',
+  'do', 'does', 'today', 'now', 'available', 'doctor', 'doctors', 'daktar', 'dr', 'prof', 'mr', 'mrs', 'hospital',
+  'dcimch', 'ache', 'achen', 'thaken', 'thake', 'ki', 'kon', 'kothay', 'koto', 'kotojon', 'amar', 'amr', 'er', 'tai',
+  'korche', 'korse', 'dekhabo', 'dekhte', 'chai', 'please', 'tell', 'me', 'about', 'list', 'all', 'total',
+  'আজ', 'আজকে', 'এখন', 'কোন', 'কে', 'কার', 'কয়জন', 'কতজন', 'কত', 'কোথায়', 'কখন', 'কি', 'কী', 'ডাক্তার', 'চিকিৎসক',
+  'আছেন', 'আছে', 'থাকেন', 'থাকে', 'বসেন', 'বসে', 'পাওয়া', 'যাবে', 'যায়', 'আমার', 'আমাদের', 'একজন', 'ভালো', 'দেখাবো', 'দেখাতে', 'চাই', 'জানতে', 'বলুন',
+]);
+
+function stripBanglaSuffix(token: string): string {
+  return token
+    .replace(/(দের|গুলোর|গুলো|টার|টির|য়ের|ের|তে|কে|রা|টা|টি)$/, '')
+    .trim();
+}
+
+function scoreDoctorForAssistant(
+  doc: Doctor,
+  rawQuery: string,
+  ctx: ReturnType<typeof buildSearchContext>
+): number {
+  const normalized = normalizeSearchText(rawQuery);
+  if (!normalized) return 0;
+
+  const dept = ctx.departments.get(doc.departmentId);
+  const spec = ctx.specialists.get(doc.specialistId);
+  const bld = ctx.buildings.get(doc.buildingId);
+
+  const nameHay = normalizeSearchText(`${doc.nameBn} ${doc.nameEn} ${doc.doctorCode}`);
+  const deptHay = normalizeSearchText(
+    `${dept?.code || ''} ${dept?.nameBn || ''} ${dept?.nameEn || ''} ${dept?.descriptionBn || ''} ${dept?.descriptionEn || ''} ${spec?.titleBn || ''} ${spec?.titleEn || ''}`
+  );
+  const condHay = normalizeSearchText(
+    `${doc.treatedConditionsBn || ''} ${doc.treatedConditionsEn || ''}`
+  );
+  const extraHay = normalizeSearchText(
+    `${doc.degrees} ${doc.workPlace || ''} ${doc.roomNumber} ${doc.serialPhone} ${doc.chamberOffNotice || ''} ${bld?.nameBn || ''} ${bld?.nameEn || ''}`
+  );
+
+  const rawTokens = normalized.split(' ').filter((t) => t.length >= 2 && !CONVERSATION_STOPWORDS.has(t));
+  const meaningfulTokens = Array.from(
+    new Set(
+      rawTokens
+        .flatMap((t) => {
+          const stripped = stripBanglaSuffix(t);
+          return stripped && stripped.length >= 2 && stripped !== t ? [t, stripped] : [t];
+        })
+        .filter((t) => !CONVERSATION_STOPWORDS.has(t))
+    )
+  );
+
+  if (meaningfulTokens.length === 0) return 0;
+
+  let score = 0;
+  for (const token of meaningfulTokens) {
+    const variants = getTokenVariants(token);
+    let bestForToken = 0;
+
+    for (const v of variants) {
+      if (v.length < 2) continue;
+      const direct = v === token ? 1 : 0.7;
+      if (nameHay.includes(v)) {
+        bestForToken = Math.max(bestForToken, Math.round(60 * direct));
+      } else if (deptHay.includes(v)) {
+        bestForToken = Math.max(bestForToken, Math.round(45 * direct));
+      } else if (condHay.includes(v)) {
+        bestForToken = Math.max(bestForToken, Math.round(35 * direct));
+      } else if (extraHay.includes(v)) {
+        bestForToken = Math.max(bestForToken, Math.round(20 * direct));
+      }
+    }
+    score += bestForToken;
+  }
+
+  return score;
+}
 
 function formatCompactDoctorLine(
   doc: Doctor,
@@ -60,7 +137,7 @@ function formatCompactDoctorLine(
   ].filter(Boolean);
 
   const treats = doc.treatedConditionsEn
-    ? ` | Treats: ${doc.treatedConditionsEn.slice(0, 140)}`
+    ? ` | Treats: ${doc.treatedConditionsEn.slice(0, 120)}`
     : '';
   const notice = doc.chamberOffNotice ? ` | Notice: ${doc.chamberOffNotice}` : '';
 
@@ -76,15 +153,23 @@ export function buildHospitalAssistantContext(
   const bldMap = new Map(snapshot.buildings.map((b) => [b.id, b]));
   const queryNorm = normalizeSearchText(userQuery || '');
 
+  const deptDoctorCounts = new Map<string, number>();
+  snapshot.doctors.forEach((d) => {
+    deptDoctorCounts.set(d.departmentId, (deptDoctorCounts.get(d.departmentId) || 0) + 1);
+  });
+
   const lines: string[] = [];
   lines.push(`Hospital: Dhaka Central International Medical College & Hospital (DCIMCH)`);
   lines.push(`Today: ${today} (${formatDateReadable(today, 'en')})`);
+  lines.push(`Total Doctors: ${snapshot.doctors.length} across ${snapshot.departments.length} departments`);
   lines.push(`Hotline: 10651, 09610910651 | 24/7 Ambulance: 01409967531`);
   lines.push('');
 
-  lines.push('--- DEPARTMENTS ---');
+  lines.push('--- DEPARTMENTS (with doctor count) ---');
   lines.push(
-    snapshot.departments.map((d) => `${d.code}:${d.nameEn}(${d.nameBn})`).join(' | ')
+    snapshot.departments
+      .map((d) => `${d.code}:${d.nameEn}[${deptDoctorCounts.get(d.id) || 0}]`)
+      .join(' | ')
   );
   lines.push('');
 
@@ -124,29 +209,29 @@ export function buildHospitalAssistantContext(
     lines.push('');
   }
 
-  // Match query against doctors to send compact, relevant records instead of dumping huge payloads
   const searchCtx = buildSearchContext(
     snapshot.departments,
     snapshot.specialists,
     snapshot.buildings
   );
 
+  const availableIdSet = new Set(availableTodayDocs.map((d) => d.id));
   let selectedDocs: Doctor[] = [];
   if (queryNorm) {
     const scored = snapshot.doctors
       .map((doc) => ({
         doc,
-        score: scoreDoctorMatch(doc, userQuery || '', searchCtx),
+        score: scoreDoctorForAssistant(doc, userQuery || '', searchCtx) + (availableIdSet.has(doc.id) ? 3 : 0),
       }))
-      .filter((item) => item.score > 1)
+      .filter((item) => item.score > 3)
       .sort((a, b) => b.score - a.score);
 
     if (scored.length > 0) {
-      selectedDocs = scored.slice(0, 18).map((s) => s.doc);
+      selectedDocs = scored.slice(0, 22).map((s) => s.doc);
     }
   }
 
-  // If no specific doctor/disease tokens matched (e.g., "Kon doctor ache?", "aj ke ke ache?"),
+  // If no specific doctor/disease tokens matched (e.g., "aj ke ke ache?"),
   // provide today's available doctors plus top priority doctors cleanly.
   if (selectedDocs.length === 0) {
     const seen = new Set<string>();
@@ -156,15 +241,15 @@ export function buildHospitalAssistantContext(
         seen.add(d.id);
         combined.push(d);
       }
-      if (combined.length >= 25) break;
+      if (combined.length >= 22) break;
     }
-    if (combined.length < 25) {
+    if (combined.length < 22) {
       for (const d of snapshot.doctors) {
         if (!seen.has(d.id)) {
           seen.add(d.id);
           combined.push(d);
         }
-        if (combined.length >= 25) break;
+        if (combined.length >= 22) break;
       }
     }
     selectedDocs = combined;
@@ -172,7 +257,7 @@ export function buildHospitalAssistantContext(
       `--- RELEVANT / TODAY AVAILABLE DOCTORS (${availableTodayDocs.length} available today out of ${snapshot.doctors.length} total doctors) ---`
     );
   } else {
-    lines.push(`--- MATCHING DOCTORS FOR QUERY (${selectedDocs.length} shown) ---`);
+    lines.push(`--- MATCHING DOCTORS FOR QUERY (${selectedDocs.length} shown out of ${snapshot.doctors.length} total) ---`);
   }
 
   for (const doc of selectedDocs) {

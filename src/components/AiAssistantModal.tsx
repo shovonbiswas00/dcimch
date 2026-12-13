@@ -168,26 +168,11 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     };
 
     const nextHistory = [...messages, userMsg];
+    const modelMsgId = `m-${Date.now() + 1}`;
     setMessages(nextHistory);
     setInput('');
-
-    if (!isOnline) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `err-${Date.now()}`,
-          role: 'model',
-          isError: true,
-          text:
-            lang === 'bn'
-              ? 'বর্তমানে ইন্টারনেট সংযোগ নেই। AI অ্যাসিস্ট্যান্ট ব্যবহার করতে ইন্টারনেট চালু করুন (অ্যাপের ডাক্তার ও হাসপাতালের সকল তথ্য অফলাইনেই দেখতে পারবেন)।'
-              : 'You are offline. Connect to the internet to use the AI Assistant (all hospital directory records remain available offline).',
-        },
-      ]);
-      return;
-    }
-
     setLoading(true);
+
     try {
       const apiMessages = nextHistory
         .filter((m) => !m.isError)
@@ -202,12 +187,14 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
           messages: apiMessages,
           hospitalContext,
           lang,
+          stream: true,
         }),
       });
 
-      const data = await res.json().catch(() => ({}));
+      const contentType = res.headers.get('content-type') || '';
 
       if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
         const errMessage =
           typeof data?.error === 'string' && data.error
             ? data.error
@@ -215,33 +202,128 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
         throw new Error(errMessage);
       }
 
-      const replyText = typeof data?.reply === 'string' && data.reply.trim()
-        ? data.reply.trim()
-        : lang === 'bn'
-        ? 'দুঃখিত, উত্তর তৈরি করা যায়নি। আবার চেষ্টা করুন।'
-        : 'Sorry, could not generate a response. Please try again.';
+      if (contentType.includes('text/event-stream') && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let accumulatedText = '';
+        let finalSources: GroundingSource[] | undefined;
+        let insertedPlaceholder = false;
 
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `m-${Date.now()}`,
-          role: 'model',
-          text: replyText,
-          sources: Array.isArray(data?.sources) ? data.sources : undefined,
-        },
-      ]);
+        const appendOrUpdateModelMsg = (text: string, sources?: GroundingSource[]) => {
+          if (!insertedPlaceholder) {
+            insertedPlaceholder = true;
+            setMessages((prev) => [
+              ...prev,
+              { id: modelMsgId, role: 'model', text, sources },
+            ]);
+          } else {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === modelMsgId
+                  ? { ...m, text, ...(sources ? { sources } : {}) }
+                  : m
+              )
+            );
+          }
+        };
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const events = buffer.split('\n\n');
+          buffer = events.pop() || '';
+
+          for (const evt of events) {
+            const dataLine = evt
+              .split('\n')
+              .find((line) => line.startsWith('data: '));
+            if (!dataLine) continue;
+            try {
+              const payload = JSON.parse(dataLine.slice(6)) as {
+                delta?: string;
+                done?: boolean;
+                sources?: GroundingSource[];
+                error?: string;
+              };
+              if (payload.error) {
+                throw new Error(payload.error);
+              }
+              if (payload.delta) {
+                accumulatedText += payload.delta;
+                appendOrUpdateModelMsg(accumulatedText);
+              }
+              if (payload.done) {
+                finalSources = Array.isArray(payload.sources) ? payload.sources : undefined;
+                if (accumulatedText.trim()) {
+                  appendOrUpdateModelMsg(accumulatedText.trim(), finalSources);
+                }
+              }
+            } catch (parseOrStreamErr) {
+              if (
+                parseOrStreamErr instanceof Error &&
+                !parseOrStreamErr.message.toLowerCase().includes('json')
+              ) {
+                throw parseOrStreamErr;
+              }
+            }
+          }
+        }
+
+        if (!accumulatedText.trim()) {
+          throw new Error(
+            lang === 'bn'
+              ? 'দুঃখিত, উত্তর তৈরি করা যায়নি। আবার চেষ্টা করুন।'
+              : 'Sorry, could not generate a response. Please try again.'
+          );
+        }
+      } else {
+        const data = await res.json().catch(() => ({}));
+        const replyText =
+          typeof data?.reply === 'string' && data.reply.trim()
+            ? data.reply.trim()
+            : lang === 'bn'
+            ? 'দুঃখিত, উত্তর তৈরি করা যায়নি। আবার চেষ্টা করুন।'
+            : 'Sorry, could not generate a response. Please try again.';
+
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: modelMsgId,
+            role: 'model',
+            text: replyText,
+            sources: Array.isArray(data?.sources) ? data.sources : undefined,
+          },
+        ]);
+      }
     } catch (err: unknown) {
-      const rawMsg = err instanceof Error ? err.message : 'Unable to reach AI assistant.';
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `err-${Date.now()}`,
-          role: 'model',
-          isError: true,
-          retryText: trimmed,
-          text: formatReadableClientError(rawMsg, lang),
-        },
-      ]);
+      const offlineFallback =
+        !isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false)
+          ? lang === 'bn'
+            ? 'বর্তমানে ইন্টারনেট সংযোগ নেই। AI অ্যাসিস্ট্যান্ট ব্যবহার করতে ইন্টারনেট চালু করুন (অ্যাপের ডাক্তার ও হাসপাতালের সকল তথ্য অফলাইনেই দেখতে পারবেন)।'
+            : 'You are offline. Connect to the internet to use the AI Assistant (all hospital directory records remain available offline).'
+          : '';
+      const rawMsg =
+        err instanceof Error ? err.message : 'Unable to reach AI assistant.';
+      const readable =
+        rawMsg.toLowerCase().includes('failed to fetch') && offlineFallback
+          ? offlineFallback
+          : formatReadableClientError(rawMsg, lang);
+
+      setMessages((prev) => {
+        const cleaned = prev.filter((m) => m.id !== modelMsgId || m.text.trim().length > 0);
+        return [
+          ...cleaned,
+          {
+            id: `err-${Date.now()}`,
+            role: 'model',
+            isError: true,
+            retryText: trimmed,
+            text: readable,
+          },
+        ];
+      });
     } finally {
       setLoading(false);
     }

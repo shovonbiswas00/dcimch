@@ -23,7 +23,7 @@ export function normalizeSearchText(input: string): string {
 }
 
 // Bilingual & phonetic (Banglish <-> Bangla <-> English) medical synonym clusters
-const MEDICAL_SYNONYM_GROUPS: string[][] = [
+export const MEDICAL_SYNONYM_GROUPS: string[][] = [
   ['heart', 'cardio', 'cardiology', 'chest pain', 'chest', 'pacemaker', 'stent', 'angiogram', 'arrhythmia', 'bp', 'pressure', 'hypertension', 'হৃদরোগ', 'হার্ট', 'বুক ব্যথা', 'বুকে ব্যথা', 'উচ্চ রক্তচাপ', 'প্রেসার', 'কার্ডিওলজি', 'buk betha', 'hridrog'],
   ['diabetes', 'diabetic', 'sugar', 'thyroid', 'hormone', 'endo', 'endocrinology', 'pcos', 'ডায়াবেটিস', 'ডায়াবেটোলজি', 'সুগার', 'থাইরয়েড', 'হরমোন', 'suger', 'diabetis'],
   ['skin', 'derma', 'dermatology', 'allergy', 'eczema', 'acne', 'laser', 'hair', 'fungal', 'vitiligo', 'std', 'venereal', 'scabies', 'dandruff', 'চর্ম', 'ত্বক', 'এলার্জি', 'একজিমা', 'ব্রণ', 'চুল', 'দাদ', 'খোসপাঁচড়া', 'খুশকি', 'শ্বেতী', 'যৌন', 'chormo', 'bron'],
@@ -45,7 +45,7 @@ const MEDICAL_SYNONYM_GROUPS: string[][] = [
   ['nutrition', 'diet', 'dietitian', 'food', 'obesity', 'weight', 'পুষ্টি', 'খাদ্য', 'ডায়েট', 'ওজন', 'পুষ্টিবিদ'],
 ];
 
-function getTokenVariants(token: string): string[] {
+export function getTokenVariants(token: string): string[] {
   const variants = new Set<string>([token]);
   for (const group of MEDICAL_SYNONYM_GROUPS) {
     const matched = group.some(

@@ -3,7 +3,7 @@ import express from 'express';
 import type { Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,6 +17,7 @@ interface AssistantRequestBody {
   messages?: ChatTurn[];
   hospitalContext?: string;
   lang?: 'bn' | 'en';
+  stream?: boolean;
 }
 
 interface GroundingWebSource {
@@ -30,14 +31,16 @@ interface ParsedApiError {
   rawMessage: string;
 }
 
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
+function getAiClient(): GoogleGenAI {
+  return new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
     },
-  },
-});
+  });
+}
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -147,6 +150,8 @@ async function generateWithResilience(
   systemInstruction: string,
   allowSearchFirst: boolean
 ) {
+  const ai = getAiClient();
+
   // Attempt 1 (optional): gemini-4-hydrogen with googleSearch only for live external queries
   if (allowSearchFirst) {
     try {
@@ -155,24 +160,27 @@ async function generateWithResilience(
         contents,
         config: {
           systemInstruction,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           tools: [{ googleSearch: {} }],
         },
       });
     } catch (err) {
       const parsed = parseGeminiError(err);
-      // Auth/key errors shouldn't be retried; quota/tool errors fall back cleanly to standard generation
       if (parsed.httpStatus === 400 || parsed.httpStatus === 403) {
         throw err;
       }
     }
   }
 
-  // Attempt 2: gemini-4-hydrogen standard generation (with 1 brief backoff retry if rate-limited)
+  // Attempt 2: gemini-4-hydrogen with LOW thinking latency
   try {
     return await ai.models.generateContent({
       model: 'gemini-4-hydrogen',
       contents,
-      config: { systemInstruction },
+      config: {
+        systemInstruction,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      },
     });
   } catch (err) {
     const parsed = parseGeminiError(err);
@@ -181,12 +189,15 @@ async function generateWithResilience(
     }
 
     if (parsed.httpStatus === 429 || parsed.httpStatus === 503) {
-      await sleep(750);
+      await sleep(600);
       try {
         return await ai.models.generateContent({
           model: 'gemini-4-hydrogen',
           contents,
-          config: { systemInstruction },
+          config: {
+            systemInstruction,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          },
         });
       } catch (retryErr) {
         const retryParsed = parseGeminiError(retryErr);
@@ -207,6 +218,95 @@ async function generateWithResilience(
   }
 }
 
+async function generateStreamWithResilience(
+  contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }>,
+  systemInstruction: string,
+  allowSearchFirst: boolean
+) {
+  const ai = getAiClient();
+
+  if (allowSearchFirst) {
+    try {
+      return await ai.models.generateContentStream({
+        model: 'gemini-4-hydrogen',
+        contents,
+        config: {
+          systemInstruction,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          tools: [{ googleSearch: {} }],
+        },
+      });
+    } catch (err) {
+      const parsed = parseGeminiError(err);
+      if (parsed.httpStatus === 400 || parsed.httpStatus === 403) {
+        throw err;
+      }
+    }
+  }
+
+  try {
+    return await ai.models.generateContentStream({
+      model: 'gemini-4-hydrogen',
+      contents,
+      config: {
+        systemInstruction,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      },
+    });
+  } catch (err) {
+    const parsed = parseGeminiError(err);
+    if (parsed.httpStatus === 400 || parsed.httpStatus === 403) {
+      throw err;
+    }
+
+    if (parsed.httpStatus === 429 || parsed.httpStatus === 503) {
+      await sleep(600);
+      try {
+        return await ai.models.generateContentStream({
+          model: 'gemini-4-hydrogen',
+          contents,
+          config: {
+            systemInstruction,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          },
+        });
+      } catch (retryErr) {
+        const retryParsed = parseGeminiError(retryErr);
+        if (retryParsed.httpStatus !== 429 && retryParsed.httpStatus !== 503) {
+          throw retryErr;
+        }
+      }
+
+      return await ai.models.generateContentStream({
+        model: 'gemini-3.5-flash-lite',
+        contents,
+        config: { systemInstruction },
+      });
+    }
+
+    throw err;
+  }
+}
+
+function extractGroundingSources(
+  rawChunks: Array<{ web?: { uri?: string; title?: string } }> | undefined
+): GroundingWebSource[] {
+  const seenUris = new Set<string>();
+  const sources: GroundingWebSource[] = [];
+  for (const chunk of rawChunks || []) {
+    const uri = chunk?.web?.uri;
+    const title = chunk?.web?.title;
+    if (uri && !seenUris.has(uri)) {
+      seenUris.add(uri);
+      sources.push({
+        title: title || uri,
+        uri,
+      });
+    }
+  }
+  return sources.slice(0, 5);
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
@@ -214,6 +314,7 @@ async function startServer() {
   app.post('/api/assistant/chat', async (req: Request, res: Response) => {
     const body = (req.body || {}) as AssistantRequestBody;
     const lang: 'bn' | 'en' = body.lang === 'en' ? 'en' : 'bn';
+    const wantStream = body.stream === true;
 
     try {
       if (!process.env.GEMINI_API_KEY) {
@@ -259,41 +360,89 @@ async function startServer() {
         typeof body.hospitalContext === 'string' ? body.hospitalContext : '',
         lang
       );
+      const useSearch = needsLiveWebSearch(latestText);
 
-      const response = await generateWithResilience(
-        contents,
-        systemInstruction,
-        needsLiveWebSearch(latestText)
-      );
+      if (wantStream) {
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-transform');
+        res.setHeader('Connection', 'keep-alive');
+        res.setHeader('X-Accel-Buffering', 'no');
+        res.flushHeaders();
+        res.write(': ok\n\n');
 
-      const replyText = (response.text || '').trim();
-      const rawChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
-      const seenUris = new Set<string>();
-      const sources: GroundingWebSource[] = [];
+        let clientClosed = false;
+        res.on('close', () => {
+          if (!res.writableEnded) {
+            clientClosed = true;
+          }
+        });
 
-      for (const chunk of rawChunks) {
-        const uri = chunk?.web?.uri;
-        const title = chunk?.web?.title;
-        if (uri && !seenUris.has(uri)) {
-          seenUris.add(uri);
-          sources.push({
-            title: title || uri,
-            uri,
-          });
+        const keepAlive = setInterval(() => {
+          if (!clientClosed && !res.writableEnded) {
+            res.write(': ping\n\n');
+          }
+        }, 5000);
+
+        try {
+          const stream = await generateStreamWithResilience(contents, systemInstruction, useSearch);
+          let allSources: GroundingWebSource[] = [];
+          for await (const chunk of stream) {
+            if (clientClosed) break;
+            const textChunk = chunk.text || '';
+            if (textChunk) {
+              res.write(`data: ${JSON.stringify({ delta: textChunk })}\n\n`);
+            }
+            const chunkSources = extractGroundingSources(
+              chunk.candidates?.[0]?.groundingMetadata?.groundingChunks
+            );
+            if (chunkSources.length > 0) {
+              allSources = chunkSources;
+            }
+          }
+          if (!clientClosed && !res.writableEnded) {
+            res.write(`data: ${JSON.stringify({ done: true, sources: allSources })}\n\n`);
+          }
+        } catch (streamErr: unknown) {
+          const parsed = parseGeminiError(streamErr);
+          console.error('[AI Assistant Stream Error]', parsed.httpStatus, parsed.apiCode, parsed.rawMessage);
+          if (!clientClosed && !res.writableEnded) {
+            res.write(
+              `data: ${JSON.stringify({
+                error: formatUserFacingError(parsed, lang),
+                code: parsed.apiCode || 'AI_ERROR',
+              })}\n\n`
+            );
+          }
+        } finally {
+          clearInterval(keepAlive);
+          if (!res.writableEnded) {
+            res.end();
+          }
         }
+        return;
       }
+
+      const response = await generateWithResilience(contents, systemInstruction, useSearch);
+      const replyText = (response.text || '').trim();
+      const sources = extractGroundingSources(
+        response.candidates?.[0]?.groundingMetadata?.groundingChunks
+      );
 
       res.json({
         reply: replyText,
-        sources: sources.slice(0, 5),
+        sources,
       });
     } catch (error: unknown) {
       const parsed = parseGeminiError(error);
       console.error('[AI Assistant Error]', parsed.httpStatus, parsed.apiCode, parsed.rawMessage);
-      res.status(parsed.httpStatus).json({
-        code: parsed.apiCode || 'AI_ERROR',
-        error: formatUserFacingError(parsed, lang),
-      });
+      if (!res.headersSent) {
+        res.status(parsed.httpStatus).json({
+          code: parsed.apiCode || 'AI_ERROR',
+          error: formatUserFacingError(parsed, lang),
+        });
+      } else {
+        res.end();
+      }
     }
   });
 
